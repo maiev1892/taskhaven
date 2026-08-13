@@ -1,21 +1,22 @@
 import type { Metadata, Viewport } from "next";
 import { DM_Sans, Playfair_Display } from "next/font/google";
 import "./globals.css";
+import "./brand.css";
 
 const sans = DM_Sans({ variable: "--font-sans", subsets: ["latin"] });
 const serif = Playfair_Display({ variable: "--font-serif", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: { default: "Ruang — Personal task manager", template: "%s · Ruang" },
-  description: "A calm, private, offline-first space to plan your day.",
-  applicationName: "Ruang",
+  title: { default: "TaskHaven — A quiet place for what matters", template: "%s · TaskHaven" },
+  description: "A personal space to plan, focus, and make progress.",
+  applicationName: "TaskHaven",
   manifest: "/manifest.webmanifest",
   icons: { icon: "/favicon.svg", shortcut: "/favicon.svg" },
   openGraph: {
-    title: "Ruang — Personal task manager",
-    description: "A calm space for what matters. Private, offline-first, personal.",
+    title: "TaskHaven — A quiet place for what matters",
+    description: "A personal space to plan, focus, and make progress.",
     type: "website",
-    images: [{ url: "/og.png", width: 1200, height: 630, alt: "Ruang — A calm space for what matters" }],
+    images: [{ url: "/og.png", width: 1200, height: 630, alt: "TaskHaven — A quiet place for what matters" }],
   },
   twitter: { card: "summary_large_image", images: ["/og.png"] },
 };

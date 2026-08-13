@@ -8,12 +8,12 @@ async function render() {
   return worker.fetch(new Request("http://localhost/", { headers: { accept: "text/html" } }), { ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) } }, { waitUntil() {}, passThroughOnException() {} });
 }
 
-test("renders the Ruang application shell and metadata", async () => {
+test("renders the TaskHaven application shell and metadata", async () => {
   const response = await render();
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/i);
   const html = await response.text();
-  assert.match(html, /<title>Ruang — Personal task manager<\/title>/i);
+  assert.match(html, /<title>TaskHaven — A quiet place for what matters<\/title>/i);
   assert.match(html, /Make space for what matters/);
   assert.match(html, /Add task/);
   assert.match(html, /manifest\.webmanifest/);
