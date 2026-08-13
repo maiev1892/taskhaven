@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
@@ -15,5 +15,29 @@ const response = await worker.fetch(
   { waitUntil() {}, passThroughOnException() {} },
 );
 if (!response.ok) throw new Error(`Unable to render desktop shell: ${response.status}`);
-await mkdir(new URL("../dist/client/", import.meta.url), { recursive: true });
-await writeFile(new URL("../dist/client/index.html", import.meta.url), await response.text());
+const clientDirectory = new URL("../dist/client/", import.meta.url);
+const indexFile = new URL("index.html", clientDirectory);
+await mkdir(clientDirectory, { recursive: true });
+
+// Tauri serves bundled files through its own protocol. Relative URLs work for
+// both that protocol and a nested installation path; root-relative URLs can
+// resolve outside the packaged asset scope and leave the app unstyled.
+const html = (await response.text())
+  .replaceAll('href="/', 'href="./')
+  .replaceAll('src="/', 'src="./');
+await writeFile(indexFile, html);
+
+const assetReferences = [...html.matchAll(/(?:href|src)="\.\/([^"#?]+\.(?:css|js))[^"]*"/g)]
+  .map((match) => match[1]);
+if (!assetReferences.some((asset) => asset.endsWith(".css")) || !assetReferences.some((asset) => asset.endsWith(".js"))) {
+  throw new Error("Desktop shell is missing its CSS or JavaScript entry asset");
+}
+await Promise.all(assetReferences.map((asset) => access(new URL(asset, clientDirectory))));
+
+const cssFiles = [...new Set(assetReferences.filter((asset) => asset.endsWith(".css")))];
+await Promise.all(cssFiles.map(async (asset) => {
+  const cssUrl = new URL(asset, clientDirectory);
+  const css = await readFile(cssUrl, "utf8");
+  // CSS lives in _next/static/css, one directory below _next/static.
+  await writeFile(cssUrl, css.replaceAll("url(/_next/static/", "url(../"));
+}));

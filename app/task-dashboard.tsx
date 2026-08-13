@@ -153,7 +153,7 @@ export function TaskDashboard() {
           <div className="local-badge"><span className="status-dot" /> <span>Stored on this device</span></div><UpdateManager />
           <div className="data-actions"><button onClick={exportData}><Download /> Export</button><button onClick={() => importRef.current?.click()}><Upload /> Import</button><input ref={importRef} type="file" accept="application/json" onChange={importData} hidden /></div>
           <button className="settings-button" onClick={() => setSettingsOpen((value) => !value)} aria-expanded={settingsOpen}><Settings /> <span>Settings</span></button>
-          {settingsOpen && <div className="settings-popover"><strong>Appearance</strong><div className="theme-options"><button className={theme === "light" ? "selected" : ""} onClick={() => changeTheme("light")}><Sun /> Light</button><button className={theme === "dark" ? "selected" : ""} onClick={() => changeTheme("dark")}><Moon /> Dark</button></div><small>TaskHaven v0.2.2</small></div>}
+          {settingsOpen && <div className="settings-popover"><strong>Appearance</strong><div className="theme-options"><button className={theme === "light" ? "selected" : ""} onClick={() => changeTheme("light")}><Sun /> Light</button><button className={theme === "dark" ? "selected" : ""} onClick={() => changeTheme("dark")}><Moon /> Dark</button></div><small>TaskHaven v0.2.3</small></div>}
         </div>
       </aside>
 
