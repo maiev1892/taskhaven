@@ -5,6 +5,7 @@ import Image from "next/image";
 import { TaskService } from "@/src/application/task-service";
 import { createTaskRepository } from "@/src/infrastructure/create-task-repository";
 import { normalizeTask, type Priority, type Recurrence, type Task } from "@/src/domain/task";
+import { UpdateManager } from "./update-manager";
 
 type Filter = "today" | "upcoming" | "all" | "completed";
 
@@ -42,7 +43,20 @@ export function TaskDashboard() {
       setTasks(initial);
       setReady(true);
     });
-    if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
+    if ("serviceWorker" in navigator) {
+      if (process.env.NODE_ENV === "production" && window.location.protocol.startsWith("http")) {
+        navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" })
+          .then((registration) => registration.update())
+          .catch(() => undefined);
+      } else {
+        // A PWA worker must never cache Vite's changing development assets.
+        navigator.serviceWorker.getRegistrations()
+          .then((registrations) => Promise.all(registrations.map((registration) => registration.unregister())))
+          .then(() => caches.keys())
+          .then((keys) => Promise.all(keys.filter((key) => key.startsWith("taskhaven-")).map((key) => caches.delete(key))))
+          .catch(() => undefined);
+      }
+    }
   }, []);
 
   const counts = useMemo(() => ({
@@ -126,6 +140,7 @@ export function TaskDashboard() {
         </nav>
         <div className="sidebar-footer">
           <div className="local-badge"><span className="status-dot" /> Stored on this device</div>
+          <UpdateManager />
           <div className="data-actions">
             <button onClick={exportData}>Export</button><span>·</span><button onClick={() => importRef.current?.click()}>Import</button>
             <input ref={importRef} type="file" accept="application/json" onChange={importData} hidden />

@@ -3,5 +3,5 @@
   "identifier": "main-capability",
   "description": "Minimum permissions for the TaskHaven main window",
   "windows": ["main"],
-  "permissions": ["core:default", "sql:default", "sql:allow-execute"]
+  "permissions": ["core:default", "sql:default", "sql:allow-execute", "updater:default", "process:allow-restart"]
 }
