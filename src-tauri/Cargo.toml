@@ -1,6 +1,6 @@
 [package]
 name = "taskhaven"
-version = "0.1.0"
+version = "0.2.0"
 description = "A personal space to plan, focus, and make progress."
 authors = ["Ahadi"]
 edition = "2021"
