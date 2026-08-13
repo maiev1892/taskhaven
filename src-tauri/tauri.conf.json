@@ -1,0 +1,34 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "TaskHaven",
+  "version": "0.1.0",
+  "identifier": "com.ahadi.taskhaven",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:3000",
+    "beforeBuildCommand": "npm run desktop:prepare",
+    "frontendDist": "../dist/client"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "TaskHaven",
+        "width": 1280,
+        "height": 820,
+        "minWidth": 900,
+        "minHeight": 620,
+        "center": true
+      }
+    ],
+    "security": { "csp": null }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "msi"],
+    "icon": ["icons/icon.ico", "icons/icon.png"],
+    "shortDescription": "A personal space to plan, focus, and make progress.",
+    "longDescription": "TaskHaven is a calm personal task manager for planning focused days and making steady progress.",
+    "windows": { "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true } }
+  },
+  "plugins": { "sql": { "preload": ["sqlite:taskhaven.db"] } }
+}

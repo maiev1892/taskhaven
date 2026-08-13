@@ -2,86 +2,11 @@
 
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
+import { TaskService } from "@/src/application/task-service";
+import { createTaskRepository } from "@/src/infrastructure/create-task-repository";
+import { normalizeTask, type Priority, type Recurrence, type Task } from "@/src/domain/task";
 
-type Priority = "low" | "medium" | "high";
 type Filter = "today" | "upcoming" | "all" | "completed";
-
-type Task = {
-  id: string;
-  title: string;
-  notes: string;
-  dueDate: string;
-  priority: Priority;
-  category: string;
-  completed: boolean;
-  createdAt: string;
-};
-
-const DB_NAME = "taskhaven-tasks";
-const LEGACY_DB_NAME = "ruang-tasks";
-const STORE = "tasks";
-
-const openNamedDb = (name: string) =>
-  new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open(name, 1);
-    request.onupgradeneeded = () => {
-      if (!request.result.objectStoreNames.contains(STORE)) {
-        request.result.createObjectStore(STORE, { keyPath: "id" });
-      }
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-
-const openDb = () => openNamedDb(DB_NAME);
-
-const readLegacyTasks = async (): Promise<Task[]> => {
-  if (!(await indexedDB.databases()).some((database) => database.name === LEGACY_DB_NAME)) return [];
-  const db = await openNamedDb(LEGACY_DB_NAME);
-  return new Promise((resolve, reject) => {
-    const request = db.transaction(STORE).objectStore(STORE).getAll();
-    request.onsuccess = () => resolve(request.result as Task[]);
-    request.onerror = () => reject(request.error);
-  });
-};
-
-const taskRepository = {
-  async all(): Promise<Task[]> {
-    const db = await openDb();
-    return new Promise((resolve, reject) => {
-      const request = db.transaction(STORE).objectStore(STORE).getAll();
-      request.onsuccess = () => resolve(request.result as Task[]);
-      request.onerror = () => reject(request.error);
-    });
-  },
-  async put(task: Task) {
-    const db = await openDb();
-    return new Promise<void>((resolve, reject) => {
-      const request = db.transaction(STORE, "readwrite").objectStore(STORE).put(task);
-      request.onsuccess = () => resolve();
-      request.onerror = () => reject(request.error);
-    });
-  },
-  async remove(id: string) {
-    const db = await openDb();
-    return new Promise<void>((resolve, reject) => {
-      const request = db.transaction(STORE, "readwrite").objectStore(STORE).delete(id);
-      request.onsuccess = () => resolve();
-      request.onerror = () => reject(request.error);
-    });
-  },
-  async replaceAll(tasks: Task[]) {
-    const db = await openDb();
-    return new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE, "readwrite");
-      const store = tx.objectStore(STORE);
-      store.clear();
-      tasks.forEach((task) => store.put(task));
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-  },
-};
 
 const todayKey = () => new Date().toISOString().slice(0, 10);
 const tomorrowKey = () => {
@@ -91,9 +16,9 @@ const tomorrowKey = () => {
 };
 
 const starterTasks = (): Task[] => [
-  { id: crypto.randomUUID(), title: "Review weekly priorities", notes: "Choose the three outcomes that matter most.", dueDate: todayKey(), priority: "high", category: "Personal", completed: false, createdAt: new Date().toISOString() },
-  { id: crypto.randomUUID(), title: "30 minute evening walk", notes: "Leave the phone at home.", dueDate: todayKey(), priority: "medium", category: "Wellbeing", completed: false, createdAt: new Date().toISOString() },
-  { id: crypto.randomUUID(), title: "Organize portfolio notes", notes: "Collect ideas for the project case study.", dueDate: tomorrowKey(), priority: "low", category: "Creative", completed: false, createdAt: new Date().toISOString() },
+  normalizeTask({ id: crypto.randomUUID(), title: "Review weekly priorities", notes: "Choose the three outcomes that matter most.", dueDate: todayKey(), priority: "high", category: "Personal" }),
+  normalizeTask({ id: crypto.randomUUID(), title: "30 minute evening walk", notes: "Leave the phone at home.", dueDate: todayKey(), priority: "medium", category: "Wellbeing" }),
+  normalizeTask({ id: crypto.randomUUID(), title: "Organize portfolio notes", notes: "Collect ideas for the project case study.", dueDate: tomorrowKey(), priority: "low", category: "Creative" }),
 ];
 
 export function TaskDashboard() {
@@ -105,12 +30,15 @@ export function TaskDashboard() {
   const [ready, setReady] = useState(false);
   const [toast, setToast] = useState("");
   const importRef = useRef<HTMLInputElement>(null);
+  const serviceRef = useRef<TaskService | null>(null);
 
   useEffect(() => {
-    taskRepository.all().then(async (saved) => {
-      const legacyTasks = saved.length ? [] : await readLegacyTasks();
-      const initial = saved.length ? saved : legacyTasks.length ? legacyTasks : starterTasks();
-      if (!saved.length) await Promise.all(initial.map(taskRepository.put));
+    createTaskRepository().then(async (repository) => {
+      const taskService = new TaskService(repository);
+      serviceRef.current = taskService;
+      const saved = await taskService.list();
+      const initial = saved.length ? saved : starterTasks();
+      if (!saved.length) await Promise.all(initial.map((task) => repository.save(task)));
       setTasks(initial);
       setReady(true);
     });
@@ -136,12 +64,12 @@ export function TaskDashboard() {
 
   const updateTask = async (task: Task) => {
     setTasks((current) => current.map((item) => item.id === task.id ? task : item));
-    await taskRepository.put(task);
+    await serviceRef.current?.save(task);
   };
 
   const removeTask = async (id: string) => {
     setTasks((current) => current.filter((task) => task.id !== id));
-    await taskRepository.remove(id);
+    await serviceRef.current?.remove(id);
     showToast("Task removed");
   };
 
@@ -165,9 +93,9 @@ export function TaskDashboard() {
     if (!file) return;
     try {
       const data = JSON.parse(await file.text());
-      if (!Array.isArray(data.tasks)) throw new Error("Invalid backup");
-      await taskRepository.replaceAll(data.tasks);
-      setTasks(data.tasks);
+      if (!serviceRef.current) throw new Error("Storage is not ready");
+      const restored = await serviceRef.current.restore(data);
+      setTasks(restored);
       showToast("Backup restored");
     } catch {
       showToast("This backup could not be read");
@@ -232,7 +160,7 @@ export function TaskDashboard() {
                 <button className="check" aria-label={task.completed ? `Mark ${task.title} incomplete` : `Complete ${task.title}`} onClick={() => updateTask({ ...task, completed: !task.completed })}>{task.completed ? "✓" : ""}</button>
                 <button className="task-main" onClick={() => { setEditingTask(task); setComposerOpen(true); }}>
                   <span className="task-title">{task.title}</span><span className="task-notes">{task.notes || "No notes"}</span>
-                  <span className="task-meta"><span className={`priority ${task.priority}`}>{task.priority}</span><span>{task.category}</span><span>Due {task.dueDate === todayKey() ? "today" : new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" }).format(new Date(`${task.dueDate}T00:00:00`))}</span></span>
+                  <span className="task-meta"><span className={`priority ${task.priority}`}>{task.priority}</span><span>{task.category}</span><span>Due {task.dueDate === todayKey() ? "today" : new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" }).format(new Date(`${task.dueDate}T00:00:00`))}</span>{task.recurrence !== "none" && <span>{task.recurrence}</span>}{task.subtasks.length > 0 && <span>{task.subtasks.filter((item) => item.completed).length}/{task.subtasks.length} steps</span>}</span>
                 </button>
                 <button className="delete" onClick={() => removeTask(task.id)} aria-label={`Delete ${task.title}`}>×</button>
               </article>
@@ -253,17 +181,24 @@ function TaskComposer({ task, onClose, onSave }: { task: Task | null; onClose: (
   const [dueDate, setDueDate] = useState(task?.dueDate ?? todayKey());
   const [priority, setPriority] = useState<Priority>(task?.priority ?? "medium");
   const [category, setCategory] = useState(task?.category ?? "Personal");
+  const [recurrence, setRecurrence] = useState<Recurrence>(task?.recurrence ?? "none");
+  const [subtasksText, setSubtasksText] = useState(task?.subtasks.map((item) => item.title).join("\n") ?? "");
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!title.trim()) return;
-    onSave({ id: task?.id ?? crypto.randomUUID(), title: title.trim(), notes: notes.trim(), dueDate, priority, category: category.trim() || "Personal", completed: task?.completed ?? false, createdAt: task?.createdAt ?? new Date().toISOString() });
+    const now = new Date().toISOString();
+    const existingByTitle = new Map(task?.subtasks.map((item) => [item.title, item]) ?? []);
+    const subtasks = subtasksText.split("\n").map((item) => item.trim()).filter(Boolean).map((item) => existingByTitle.get(item) ?? { id: crypto.randomUUID(), title: item, completed: false });
+    onSave({ id: task?.id ?? crypto.randomUUID(), title: title.trim(), notes: notes.trim(), dueDate, priority, category: category.trim() || "Personal", completed: task?.completed ?? false, createdAt: task?.createdAt ?? now, updatedAt: now, order: task?.order ?? Date.now(), recurrence, subtasks });
   };
   return <div className="modal-backdrop" role="presentation">
     <form className="composer" onSubmit={submit}>
       <div className="composer-head"><div><p className="eyebrow">A clear intention</p><h2>{task ? "Edit task" : "New task"}</h2></div><button type="button" onClick={onClose} aria-label="Close">×</button></div>
       <label>Task title<input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="What would you like to do?" required /></label>
       <label>Notes<textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Add a little context…" rows={3} /></label>
+      <label>Checklist <span className="field-hint">one step per line</span><textarea value={subtasksText} onChange={(e) => setSubtasksText(e.target.value)} placeholder={"First step\nSecond step"} rows={2} /></label>
       <div className="form-grid"><label>Due date<input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} required /></label><label>Category<input value={category} onChange={(e) => setCategory(e.target.value)} /></label></div>
+      <label>Repeat<select value={recurrence} onChange={(e) => setRecurrence(e.target.value as Recurrence)}><option value="none">Does not repeat</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option></select></label>
       <fieldset><legend>Priority</legend><div className="priority-options">{(["low", "medium", "high"] as Priority[]).map((value) => <button type="button" key={value} className={priority === value ? "selected" : ""} onClick={() => setPriority(value)}>{value}</button>)}</div></fieldset>
       <div className="composer-actions"><button type="button" className="secondary" onClick={onClose}>Cancel</button><button type="submit" className="primary">{task ? "Save changes" : "Create task"}</button></div>
     </form>

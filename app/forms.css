@@ -1,0 +1,16 @@
+.composer select {
+  width: 100%;
+  border: 1px solid #dad6cc;
+  background: #faf8f2;
+  border-radius: 9px;
+  padding: 12px;
+  outline: 0;
+  font-size: 13px;
+}
+
+.field-hint {
+  color: #929790;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
