@@ -1,6 +1,7 @@
 "use client";
 
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import Image from "next/image";
 
 type Priority = "low" | "medium" | "high";
 type Filter = "today" | "upcoming" | "all" | "completed";
@@ -184,7 +185,7 @@ export function TaskDashboard() {
   return (
     <main className="app-shell">
       <aside className="sidebar">
-        <div className="brand"><span className="brand-mark">T</span><span>TaskHaven</span></div>
+        <div className="brand"><Image className="brand-mark" src="/favicon.svg" width={38} height={38} alt="" /><span>TaskHaven</span></div>
         <nav aria-label="Task views">
           <p className="nav-label">Workspace</p>
           {(["today", "upcoming", "all", "completed"] as Filter[]).map((item) => (

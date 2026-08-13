@@ -1,0 +1,7 @@
+.brand-mark {
+  display: block;
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  box-shadow: 0 5px 14px rgba(36, 52, 46, 0.12);
+}
