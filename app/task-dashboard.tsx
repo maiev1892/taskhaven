@@ -16,12 +16,13 @@ type Task = {
   createdAt: string;
 };
 
-const DB_NAME = "ruang-tasks";
+const DB_NAME = "taskhaven-tasks";
+const LEGACY_DB_NAME = "ruang-tasks";
 const STORE = "tasks";
 
-const openDb = () =>
+const openNamedDb = (name: string) =>
   new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 1);
+    const request = indexedDB.open(name, 1);
     request.onupgradeneeded = () => {
       if (!request.result.objectStoreNames.contains(STORE)) {
         request.result.createObjectStore(STORE, { keyPath: "id" });
@@ -30,6 +31,18 @@ const openDb = () =>
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });
+
+const openDb = () => openNamedDb(DB_NAME);
+
+const readLegacyTasks = async (): Promise<Task[]> => {
+  if (!(await indexedDB.databases()).some((database) => database.name === LEGACY_DB_NAME)) return [];
+  const db = await openNamedDb(LEGACY_DB_NAME);
+  return new Promise((resolve, reject) => {
+    const request = db.transaction(STORE).objectStore(STORE).getAll();
+    request.onsuccess = () => resolve(request.result as Task[]);
+    request.onerror = () => reject(request.error);
+  });
+};
 
 const taskRepository = {
   async all(): Promise<Task[]> {
@@ -94,7 +107,8 @@ export function TaskDashboard() {
 
   useEffect(() => {
     taskRepository.all().then(async (saved) => {
-      const initial = saved.length ? saved : starterTasks();
+      const legacyTasks = saved.length ? [] : await readLegacyTasks();
+      const initial = saved.length ? saved : legacyTasks.length ? legacyTasks : starterTasks();
       if (!saved.length) await Promise.all(initial.map(taskRepository.put));
       setTasks(initial);
       setReady(true);
@@ -139,7 +153,7 @@ export function TaskDashboard() {
     const blob = new Blob([JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), tasks }, null, 2)], { type: "application/json" });
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
-    link.download = `ruang-backup-${todayKey()}.json`;
+    link.download = `taskhaven-backup-${todayKey()}.json`;
     link.click();
     URL.revokeObjectURL(link.href);
     showToast("Backup downloaded");
@@ -170,7 +184,7 @@ export function TaskDashboard() {
   return (
     <main className="app-shell">
       <aside className="sidebar">
-        <div className="brand"><span className="brand-mark">R</span><span>ruang</span></div>
+        <div className="brand"><span className="brand-mark">T</span><span>TaskHaven</span></div>
         <nav aria-label="Task views">
           <p className="nav-label">Workspace</p>
           {(["today", "upcoming", "all", "completed"] as Filter[]).map((item) => (

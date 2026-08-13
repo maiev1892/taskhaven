@@ -1,7 +1,7 @@
 {
-  "name": "Ruang — Personal Task Manager",
-  "short_name": "Ruang",
-  "description": "A calm, private, offline-first space to plan your day.",
+  "name": "TaskHaven — Personal Task Manager",
+  "short_name": "TaskHaven",
+  "description": "A personal space to plan, focus, and make progress.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f6f2e9",
