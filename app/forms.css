@@ -14,3 +14,13 @@
   letter-spacing: 0;
   text-transform: none;
 }
+
+.update-manager { margin-top: 12px; }
+.update-check { border: 0; background: transparent; color: #67736b; cursor: pointer; font-size: 11px; padding: 0; text-align: left; }
+.update-check:disabled { cursor: wait; opacity: .7; }
+.update-card { position: fixed; right: 28px; bottom: 28px; z-index: 30; width: min(430px, calc(100vw - 40px)); display: flex; align-items: center; justify-content: space-between; gap: 22px; padding: 20px; border: 1px solid rgba(56,92,75,.14); border-radius: 14px; background: var(--paper); box-shadow: 0 20px 55px rgba(30,45,37,.18); }
+.update-card strong { display: block; color: var(--ink); font: 600 17px var(--font-serif), serif; }
+.update-card p { max-width: 270px; margin: 6px 0 0; color: #747c75; font-size: 11px; line-height: 1.5; white-space: pre-line; }
+.update-progress { width: 240px; height: 5px; margin-top: 12px; overflow: hidden; border-radius: 5px; background: rgba(56,92,75,.12); }
+.update-progress span { display: block; height: 100%; border-radius: inherit; background: var(--forest); transition: width .2s; }
+@media(max-width:760px) { .update-manager { display: none; } .update-card { right: 20px; bottom: 88px; } }

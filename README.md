@@ -14,6 +14,7 @@ TaskHaven is a calm, private task manager that works as an offline PWA and a nat
 - Portable JSON backup and restore between PWA and desktop
 - Responsive and accessible interface
 - Automated quality checks and Windows release workflow
+- Signed in-app updates delivered through GitHub Releases
 
 ## Architecture
 
@@ -57,6 +58,12 @@ npm run desktop:build
 
 The generated `.exe` and `.msi` installers are written to `src-tauri/target/release/bundle/`. Pushing a version tag such as `v0.2.0` starts the Windows release workflow and creates a draft GitHub release.
 
+### Publishing an update
+
+Increment the version in `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, and `src-tauri/tauri.conf.json`, then push a matching version tag. GitHub Actions signs the updater artifacts using the `TAURI_SIGNING_PRIVATE_KEY` repository secret and attaches `latest.json` to the release. Publish the generated draft release only after its installer assets are complete.
+
+Keep `C:\Users\Ahadi\.tauri\taskhaven-updater-v2.key` and its DPAPI-encrypted credential file `taskhaven-updater.credential.xml` backed up securely. Losing either prevents installed copies from trusting future updates. Never commit these files; only the public key belongs in `tauri.conf.json`.
+
 ## Quality checks
 
 ```bash
@@ -77,6 +84,7 @@ TaskHaven sends no task data to a server. Browser data can be removed when site 
 - [x] Tauri desktop shell and SQLite adapter
 - [x] Windows NSIS and MSI packaging
 - [x] CI quality checks and automated draft releases
+- [x] Signed in-app updates through GitHub Releases
 - [ ] Reminder notifications
 - [ ] Application signing and Microsoft Store distribution
 
