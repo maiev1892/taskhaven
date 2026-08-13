@@ -1,0 +1,10 @@
+{
+  "name": "Ruang — Personal Task Manager",
+  "short_name": "Ruang",
+  "description": "A calm, private, offline-first space to plan your day.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f6f2e9",
+  "theme_color": "#f4f0e8",
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}
