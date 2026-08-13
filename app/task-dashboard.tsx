@@ -1,204 +1,94 @@
 "use client";
+/* eslint-disable react-hooks/purity, jsx-a11y/label-has-associated-control -- date-sensitive UI and wrapped controls are intentional */
 
-import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
-import {
-  CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Circle,
-  Clock3, Download, Ellipsis, ListTodo, Moon, Plus, RefreshCw, Repeat2,
-  Search, Settings, Sun, Tag, Trash2, Upload, X,
-} from "lucide-react";
+import { Bell, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Circle, Clock3, Download, ExternalLink, Filter as FilterIcon, GitBranch, ListTodo, Moon, Plus, RefreshCw, Repeat2, RotateCcw, Search, Settings, SlidersHorizontal, Sun, Tag, Trash2, Upload, X } from "lucide-react";
 import { TaskService } from "@/src/application/task-service";
+import { notifyDueTasks } from "@/src/application/reminder-service";
 import { createTaskRepository } from "@/src/infrastructure/create-task-repository";
-import { normalizeTask, type Priority, type Recurrence, type Task } from "@/src/domain/task";
+import { normalizeTask, type Priority, type Recurrence, type ReminderOffset, type Task } from "@/src/domain/task";
 import { UpdateManager } from "./update-manager";
 
-type Filter = "today" | "upcoming" | "all" | "completed";
-type Theme = "light" | "dark";
-type ToastState = { message: string; action?: { label: string; run: () => void } } | null;
-
+type View = "today" | "upcoming" | "all" | "completed";
+type Theme = "light" | "dark" | "system";
+type Sort = "due" | "priority" | "created" | "alphabetical";
+type Preferences = { theme: Theme; dateFormat: "long" | "short"; reminders: boolean; autoBackup: boolean };
+type Toast = { message: string; action?: { label: string; run: () => void } } | null;
+const defaults: Preferences = { theme: "system", dateFormat: "long", reminders: true, autoBackup: true };
+const categories = ["Personal", "Work", "Study", "Wellbeing", "Creative"];
 const todayKey = () => new Date().toISOString().slice(0, 10);
 const tomorrowKey = () => { const date = new Date(); date.setDate(date.getDate() + 1); return date.toISOString().slice(0, 10); };
 const starterTasks = (): Task[] => [
-  normalizeTask({ id: crypto.randomUUID(), title: "Review weekly priorities", notes: "Choose the three outcomes that matter most.", dueDate: todayKey(), priority: "high", category: "Personal" }),
-  normalizeTask({ id: crypto.randomUUID(), title: "30 minute evening walk", notes: "Leave the phone at home.", dueDate: todayKey(), priority: "medium", category: "Wellbeing" }),
+  normalizeTask({ id: crypto.randomUUID(), title: "Review weekly priorities", notes: "Choose the three outcomes that matter most.", dueDate: todayKey(), priority: "high", category: "Personal", labels: ["Focus"] }),
+  normalizeTask({ id: crypto.randomUUID(), title: "30 minute evening walk", notes: "Leave the phone at home.", dueDate: todayKey(), dueTime: "18:00", priority: "medium", category: "Wellbeing" }),
   normalizeTask({ id: crypto.randomUUID(), title: "Organize portfolio notes", notes: "Collect ideas for the project case study.", dueDate: tomorrowKey(), priority: "low", category: "Creative" }),
 ];
-
-const navItems = [
-  { id: "today" as const, label: "Today", icon: Sun },
-  { id: "upcoming" as const, label: "Upcoming", icon: CalendarDays },
-  { id: "all" as const, label: "All tasks", icon: ListTodo },
-  { id: "completed" as const, label: "Completed", icon: CheckCircle2 },
-];
+const nav = [{ id: "today" as const, label: "Today", icon: Sun }, { id: "upcoming" as const, label: "Upcoming", icon: CalendarDays }, { id: "all" as const, label: "All tasks", icon: ListTodo }, { id: "completed" as const, label: "Completed", icon: CheckCircle2 }];
+const titleFor = { today: ["Today", "Make space for what matters"], upcoming: ["Upcoming", "A thoughtful look ahead"], all: ["All tasks", "Everything in one place"], completed: ["Completed", "Progress worth noticing"] } as const;
+const dueStamp = (task: Task) => new Date(`${task.dueDate}T${task.dueTime || "23:59"}:00`).getTime();
 
 export function TaskDashboard() {
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [filter, setFilter] = useState<Filter>("today");
-  const [query, setQuery] = useState("");
-  const [isComposerOpen, setComposerOpen] = useState(false);
-  const [editingTask, setEditingTask] = useState<Task | null>(null);
-  const [ready, setReady] = useState(false);
-  const [error, setError] = useState("");
-  const [toast, setToast] = useState<ToastState>(null);
-  const [theme, setTheme] = useState<Theme>("light");
-  const [collapsed, setCollapsed] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const importRef = useRef<HTMLInputElement>(null);
-  const searchRef = useRef<HTMLInputElement>(null);
-  const serviceRef = useRef<TaskService | null>(null);
-  const toastTimerRef = useRef<number | null>(null);
+  const [tasks, setTasks] = useState<Task[]>([]); const [view, setView] = useState<View>("today"); const [query, setQuery] = useState("");
+  const [category, setCategory] = useState("all"); const [priority, setPriority] = useState<Priority | "all">("all"); const [sort, setSort] = useState<Sort>("due");
+  const [composer, setComposer] = useState<Task | "new" | null>(null); const [detail, setDetail] = useState<Task | null>(null); const [settings, setSettings] = useState(false);
+  const [ready, setReady] = useState(false); const [error, setError] = useState(""); const [toast, setToast] = useState<Toast>(null); const [collapsed, setCollapsed] = useState(false);
+  const [preferences, setPreferences] = useState<Preferences>(defaults); const importRef = useRef<HTMLInputElement>(null); const searchRef = useRef<HTMLInputElement>(null); const service = useRef<TaskService | null>(null); const toastTimer = useRef<number | null>(null);
+  const showToast = useCallback((next: NonNullable<Toast>) => { if (toastTimer.current) clearTimeout(toastTimer.current); setToast(next); toastTimer.current = window.setTimeout(() => setToast(null), next.action ? 6000 : 3000); }, []);
 
   useEffect(() => {
-    createTaskRepository().then(async (repository) => {
-      const taskService = new TaskService(repository);
-      serviceRef.current = taskService;
-      const saved = await taskService.list();
-      const initial = saved.length ? saved : starterTasks();
-      if (!saved.length) await Promise.all(initial.map((task) => repository.save(task)));
-      setTasks(initial); setReady(true);
-    }).catch(() => { setError("TaskHaven could not open local storage."); setReady(true); });
-    const preferencesTimer = window.setTimeout(() => {
-      const savedTheme = localStorage.getItem("taskhaven-theme") as Theme | null;
-      if (savedTheme) { setTheme(savedTheme); document.documentElement.dataset.theme = savedTheme; }
-      setCollapsed(localStorage.getItem("taskhaven-sidebar") === "collapsed");
-    }, 0);
-    if ("serviceWorker" in navigator) {
-      if (process.env.NODE_ENV === "production" && window.location.protocol.startsWith("http")) {
-        navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).then((registration) => registration.update()).catch(() => undefined);
-      } else {
-        navigator.serviceWorker.getRegistrations().then((registrations) => Promise.all(registrations.map((registration) => registration.unregister())))
-          .then(() => caches.keys()).then((keys) => Promise.all(keys.filter((key) => key.startsWith("taskhaven-")).map((key) => caches.delete(key)))).catch(() => undefined);
-      }
-    }
-    return () => window.clearTimeout(preferencesTimer);
+    const savedPreferences = JSON.parse(localStorage.getItem("taskhaven-preferences") || "null") as Preferences | null;
+    const nextPreferences = savedPreferences ? { ...defaults, ...savedPreferences } : defaults;
+    const preferenceTimer = window.setTimeout(() => { setPreferences(nextPreferences); setCollapsed(localStorage.getItem("taskhaven-sidebar") === "collapsed"); }, 0);
+    applyTheme(nextPreferences.theme);
+    createTaskRepository().then(async (repository) => { const next = new TaskService(repository); service.current = next; const saved = await next.list(); const initial = saved.length ? saved : starterTasks(); if (!saved.length) await Promise.all(initial.map((task) => repository.save(task))); setTasks(initial); setReady(true); }).catch(() => { setError("TaskHaven could not open local storage."); setReady(true); });
+    return () => window.clearTimeout(preferenceTimer);
   }, []);
+  useEffect(() => { if (!ready || !preferences.reminders) return; void notifyDueTasks(tasks); const id = window.setInterval(() => void notifyDueTasks(tasks), 60_000); return () => clearInterval(id); }, [tasks, ready, preferences.reminders]);
+  useEffect(() => { if (!ready || !preferences.autoBackup || !tasks.length) return; const backups = JSON.parse(localStorage.getItem("taskhaven-auto-backups") || "[]") as unknown[]; const latest = { version: 2, createdAt: new Date().toISOString(), tasks }; localStorage.setItem("taskhaven-auto-backups", JSON.stringify([latest, ...backups].slice(0, 5))); }, [tasks, ready, preferences.autoBackup]);
+  useEffect(() => { const key = (event: KeyboardEvent) => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") { event.preventDefault(); searchRef.current?.focus(); } if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "n") { event.preventDefault(); setComposer("new"); } if (event.key === "Escape") { setDetail(null); setSettings(false); } }; addEventListener("keydown", key); return () => removeEventListener("keydown", key); }, []);
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") { event.preventDefault(); searchRef.current?.focus(); }
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "n") { event.preventDefault(); setEditingTask(null); setComposerOpen(true); }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  const save = async (task: Task) => { const normalized = await service.current?.save(task) ?? task; setTasks((current) => current.some((item) => item.id === task.id) ? current.map((item) => item.id === task.id ? normalized : item) : [...current, normalized]); setDetail(normalized); };
+  const toggle = (task: Task) => void save({ ...task, completed: !task.completed, completedAt: task.completed ? null : new Date().toISOString() });
+  const remove = async (task: Task) => { if (!window.confirm(`Delete “${task.title}”?`)) return; await service.current?.remove(task.id); setTasks((current) => current.filter((item) => item.id !== task.id)); setDetail(null); showToast({ message: `“${task.title}” deleted`, action: { label: "Undo", run: () => { void save(task); setToast(null); } } }); };
+  const counts = useMemo(() => ({ today: tasks.filter((t) => !t.completed && t.dueDate === todayKey()).length, upcoming: tasks.filter((t) => !t.completed && t.dueDate > todayKey()).length, all: tasks.filter((t) => !t.completed).length, completed: tasks.filter((t) => t.completed).length }), [tasks]);
+  const visible = useMemo(() => tasks.filter((task) => view === "today" ? !task.completed && task.dueDate === todayKey() : view === "upcoming" ? !task.completed && task.dueDate > todayKey() : view === "completed" ? task.completed : !task.completed)
+    .filter((task) => !query || `${task.title} ${task.notes} ${task.category} ${task.labels.join(" ")}`.toLowerCase().includes(query.toLowerCase()))
+    .filter((task) => category === "all" || task.category === category).filter((task) => priority === "all" || task.priority === priority)
+    .sort((a, b) => sort === "priority" ? ({ high: 0, medium: 1, low: 2 }[a.priority] - { high: 0, medium: 1, low: 2 }[b.priority]) : sort === "created" ? b.createdAt.localeCompare(a.createdAt) : sort === "alphabetical" ? a.title.localeCompare(b.title) : dueStamp(a) - dueStamp(b)), [tasks, view, query, category, priority, sort]);
+  const exportData = () => { const blob = new Blob([JSON.stringify({ version: 2, app: "TaskHaven", exportedAt: new Date().toISOString(), tasks }, null, 2)], { type: "application/json" }); const link = document.createElement("a"); link.href = URL.createObjectURL(blob); link.download = `taskhaven-backup-${todayKey()}.json`; link.click(); URL.revokeObjectURL(link.href); showToast({ message: "Encrypted-free local backup downloaded" }); };
+  const importData = async (event: ChangeEvent<HTMLInputElement>) => { const file = event.target.files?.[0]; if (!file) return; try { if (file.size > 10_000_000 || !service.current) throw new Error(); const restored = await service.current.restore(JSON.parse(await file.text())); setTasks(restored); showToast({ message: `${restored.length} tasks restored` }); } catch { showToast({ message: "Backup is invalid or from a newer version" }); } event.target.value = ""; };
+  const restoreLatest = async () => { const [latest] = JSON.parse(localStorage.getItem("taskhaven-auto-backups") || "[]") as unknown[]; if (!latest || !service.current) return showToast({ message: "No automatic backup available" }); const restored = await service.current.restore(latest); setTasks(restored); showToast({ message: "Latest automatic backup restored" }); };
+  const updatePreferences = (patch: Partial<Preferences>) => { const next = { ...preferences, ...patch }; setPreferences(next); localStorage.setItem("taskhaven-preferences", JSON.stringify(next)); if (patch.theme) applyTheme(patch.theme); };
+  const resetFilters = () => { setQuery(""); setCategory("all"); setPriority("all"); setSort("due"); };
+  const todayTasks = tasks.filter((t) => t.dueDate === todayKey()); const progress = todayTasks.length ? todayTasks.filter((t) => t.completed).length / todayTasks.length * 100 : 100;
 
-  const showToast = (next: NonNullable<ToastState>) => {
-    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    setToast(next);
-    toastTimerRef.current = window.setTimeout(() => setToast(null), next.action ? 6000 : 2800);
-  };
-
-  const counts = useMemo(() => ({
-    today: tasks.filter((task) => !task.completed && task.dueDate === todayKey()).length,
-    upcoming: tasks.filter((task) => !task.completed && task.dueDate > todayKey()).length,
-    all: tasks.filter((task) => !task.completed).length,
-    completed: tasks.filter((task) => task.completed).length,
-  }), [tasks]);
-
-  const visibleTasks = useMemo(() => tasks.filter((task) => {
-    if (filter === "today") return !task.completed && task.dueDate === todayKey();
-    if (filter === "upcoming") return !task.completed && task.dueDate > todayKey();
-    if (filter === "completed") return task.completed;
-    return !task.completed;
-  }).filter((task) => `${task.title} ${task.notes} ${task.category}`.toLowerCase().includes(query.toLowerCase()))
-    .sort((a, b) => Number(a.completed) - Number(b.completed) || a.dueDate.localeCompare(b.dueDate) || a.order - b.order), [tasks, filter, query]);
-
-  const saveTask = async (task: Task) => {
-    setTasks((current) => current.some((item) => item.id === task.id) ? current.map((item) => item.id === task.id ? task : item) : [...current, task]);
-    await serviceRef.current?.save(task);
-  };
-
-  const removeTask = async (task: Task) => {
-    setTasks((current) => current.filter((item) => item.id !== task.id));
-    await serviceRef.current?.remove(task.id);
-    showToast({ message: `“${task.title}” deleted`, action: { label: "Undo", run: () => { void saveTask(task); setToast(null); } } });
-  };
-
-  const toggleSubtask = (task: Task, subtaskId: string) => void saveTask({ ...task, updatedAt: new Date().toISOString(), subtasks: task.subtasks.map((item) => item.id === subtaskId ? { ...item, completed: !item.completed } : item) });
-  const changeTheme = (next: Theme) => { setTheme(next); document.documentElement.dataset.theme = next; localStorage.setItem("taskhaven-theme", next); };
-  const toggleSidebar = () => { setCollapsed((value) => { const next = !value; localStorage.setItem("taskhaven-sidebar", next ? "collapsed" : "expanded"); return next; }); };
-
-  const exportData = () => {
-    const blob = new Blob([JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), tasks }, null, 2)], { type: "application/json" });
-    const link = document.createElement("a"); link.href = URL.createObjectURL(blob); link.download = `taskhaven-backup-${todayKey()}.json`; link.click(); URL.revokeObjectURL(link.href);
-    showToast({ message: "Backup downloaded" });
-  };
-
-  const importData = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]; if (!file) return;
-    try { if (!serviceRef.current) throw new Error(); const restored = await serviceRef.current.restore(JSON.parse(await file.text())); setTasks(restored); showToast({ message: "Backup restored" }); }
-    catch { showToast({ message: "This backup could not be read" }); }
-    event.target.value = "";
-  };
-
-  const labels: Record<Filter, { title: string; eyebrow: string }> = {
-    today: { title: "Today", eyebrow: "Make space for what matters" }, upcoming: { title: "Upcoming", eyebrow: "A gentle look ahead" },
-    all: { title: "All tasks", eyebrow: "Everything in one place" }, completed: { title: "Completed", eyebrow: "Progress worth noticing" },
-  };
-  const todayTasks = tasks.filter((task) => task.dueDate === todayKey());
-  const progress = todayTasks.length ? (todayTasks.filter((task) => task.completed).length / todayTasks.length) * 100 : 100;
-
-  return (
-    <main className={`app-shell ${collapsed ? "sidebar-collapsed" : ""}`}>
-      <a className="skip-link" href="#task-list">Skip to tasks</a>
-      <aside className="sidebar" aria-label="TaskHaven navigation">
-        <div className="brand"><Image className="brand-mark" src="/favicon.svg" width={38} height={38} alt="" /><span>TaskHaven</span></div>
-        <button className="collapse-button" onClick={toggleSidebar} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}>{collapsed ? <ChevronRight /> : <ChevronLeft />}</button>
-        <nav aria-label="Task views"><p className="nav-label">Workspace</p>{navItems.map(({ id, label, icon: Icon }) => (
-          <button key={id} className={`nav-item ${filter === id ? "active" : ""}`} onClick={() => setFilter(id)} aria-current={filter === id ? "page" : undefined}>
-            <Icon className="nav-icon" aria-hidden="true" /><span className="nav-text">{label}</span><span className="count">{counts[id]}</span>
-          </button>
-        ))}</nav>
-        <div className="sidebar-footer">
-          <div className="local-badge"><span className="status-dot" /> <span>Stored on this device</span></div><UpdateManager />
-          <div className="data-actions"><button onClick={exportData}><Download /> Export</button><button onClick={() => importRef.current?.click()}><Upload /> Import</button><input ref={importRef} type="file" accept="application/json" onChange={importData} hidden /></div>
-          <button className="settings-button" onClick={() => setSettingsOpen((value) => !value)} aria-expanded={settingsOpen}><Settings /> <span>Settings</span></button>
-          {settingsOpen && <div className="settings-popover"><strong>Appearance</strong><div className="theme-options"><button className={theme === "light" ? "selected" : ""} onClick={() => changeTheme("light")}><Sun /> Light</button><button className={theme === "dark" ? "selected" : ""} onClick={() => changeTheme("dark")}><Moon /> Dark</button></div><small>TaskHaven v0.2.3</small></div>}
-        </div>
-      </aside>
-
-      <section className="content">
-        <header className="topbar"><label className="search-wrap"><Search aria-hidden="true" /><input ref={searchRef} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search your tasks..." /><kbd>Ctrl K</kbd></label><button className="icon-button theme-toggle" onClick={() => changeTheme(theme === "light" ? "dark" : "light")} aria-label={`Use ${theme === "light" ? "dark" : "light"} theme`}>{theme === "light" ? <Moon /> : <Sun />}</button></header>
-        <div className="workspace">
-          <div className="heading-row"><div><p className="eyebrow">{labels[filter].eyebrow}</p><h1>{labels[filter].title}</h1><p className="date-line">{new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric" }).format(new Date())}</p></div><button className="add-button" onClick={() => { setEditingTask(null); setComposerOpen(true); }}><Plus /> <span>Add task</span><kbd>Ctrl N</kbd></button></div>
-          <div className="progress-card"><div><p>Daily progress</p><strong>{counts.today === 0 ? "All clear" : `${counts.today} task${counts.today === 1 ? "" : "s"} left`}</strong></div><div className="progress-track" aria-label={`${Math.round(progress)} percent complete`}><span style={{ width: `${progress}%` }} /></div><span className="progress-note">Small steps count.</span></div>
-          <section className="task-section" id="task-list" aria-live="polite"><div className="section-title"><h2>{query ? "Search results" : labels[filter].title}</h2><span>{visibleTasks.length}</span></div>
-            {!ready ? <TaskSkeleton /> : error ? <div className="empty-state error-state"><RefreshCw /><h3>Local storage unavailable</h3><p>{error}</p><button className="secondary" onClick={() => window.location.reload()}>Try again</button></div> : visibleTasks.length === 0 ? <div className="empty-state"><CheckCircle2 /><h3>{query ? "No matching tasks" : "Your space is clear"}</h3><p>{query ? "Try a different phrase or clear the search." : "Enjoy the breathing room, or add a small intention."}</p>{!query && <button className="secondary" onClick={() => { setEditingTask(null); setComposerOpen(true); }}><Plus /> Add a task</button>}</div> : visibleTasks.map((task) => <TaskCard key={task.id} task={task} onSave={saveTask} onEdit={() => { setEditingTask(task); setComposerOpen(true); }} onDelete={() => void removeTask(task)} onToggleSubtask={(id) => toggleSubtask(task, id)} />)}
-          </section>
-        </div>
-      </section>
-      {isComposerOpen && <TaskComposer task={editingTask} onClose={() => setComposerOpen(false)} onSave={async (task) => { await saveTask(task); setComposerOpen(false); showToast({ message: editingTask ? "Task updated" : "Task created" }); }} />}
-      {toast && <div className="toast" role="status"><CheckCircle2 /><span>{toast.message}</span>{toast.action && <button onClick={toast.action.run}>{toast.action.label}</button>}<button className="toast-close" onClick={() => setToast(null)} aria-label="Dismiss notification"><X /></button></div>}
-    </main>
-  );
+  return <main className={`app-shell ${collapsed ? "sidebar-collapsed" : ""}`}>
+    <a className="skip-link" href="#task-list">Skip to tasks</a>
+    <aside className="sidebar" aria-label="TaskHaven navigation"><div className="brand"><Image className="brand-mark" src="/favicon.svg" width={38} height={38} alt="" /><span>TaskHaven</span></div><button className="collapse-button" onClick={() => { setCollapsed(!collapsed); localStorage.setItem("taskhaven-sidebar", !collapsed ? "collapsed" : "expanded"); }} aria-label="Toggle sidebar">{collapsed ? <ChevronRight /> : <ChevronLeft />}</button>
+      <nav aria-label="Task views"><p className="nav-label">Workspace</p>{nav.map(({ id, label, icon: Icon }) => <button key={id} className={`nav-item ${view === id ? "active" : ""}`} onClick={() => setView(id)}><Icon className="nav-icon" /><span className="nav-text">{label}</span><span className="count">{counts[id]}</span></button>)}</nav>
+      <div className="sidebar-footer"><div className="local-badge"><span className="status-dot" /><span>Private · stored locally</span></div><UpdateManager /><div className="data-actions"><button onClick={exportData}><Download /> Export</button><button onClick={() => importRef.current?.click()}><Upload /> Import</button><input ref={importRef} hidden type="file" accept="application/json" onChange={importData} /></div><button className="settings-button" onClick={() => setSettings(true)}><Settings /><span>Settings</span></button></div>
+    </aside>
+    <section className="content"><header className="topbar"><label className="search-wrap"><Search /><input ref={searchRef} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search tasks, notes, and labels…" /><kbd>Ctrl K</kbd></label><button className="icon-button theme-toggle" onClick={() => updatePreferences({ theme: document.documentElement.dataset.theme === "dark" ? "light" : "dark" })} aria-label="Toggle theme"><Moon /></button></header>
+      <div className="workspace"><div className="heading-row"><div><p className="eyebrow">{titleFor[view][1]}</p><h1>{titleFor[view][0]}</h1><p className="date-line">{formatDate(new Date(), preferences.dateFormat)}</p></div><button className="add-button" onClick={() => setComposer("new")}><Plus /><span>Add task</span><kbd>Ctrl N</kbd></button></div>
+        <div className="progress-card"><div><p>Daily progress</p><strong>{counts.today ? `${counts.today} task${counts.today === 1 ? "" : "s"} left` : "All clear"}</strong></div><div className="progress-track"><span style={{ width: `${progress}%` }} /></div><span className="progress-note">Small steps count.</span></div>
+        <div className="filter-bar"><FilterIcon /><select aria-label="Filter category" value={category} onChange={(e) => setCategory(e.target.value)}><option value="all">All categories</option>{[...new Set([...categories, ...tasks.map((t) => t.category)])].map((item) => <option key={item}>{item}</option>)}</select><select aria-label="Filter priority" value={priority} onChange={(e) => setPriority(e.target.value as Priority | "all")}><option value="all">All priorities</option><option value="high">High priority</option><option value="medium">Medium priority</option><option value="low">Low priority</option></select><select aria-label="Sort tasks" value={sort} onChange={(e) => setSort(e.target.value as Sort)}><option value="due">Due date</option><option value="priority">Priority</option><option value="created">Recently created</option><option value="alphabetical">A–Z</option></select>{(query || category !== "all" || priority !== "all" || sort !== "due") && <button onClick={resetFilters}><X /> Clear</button>}</div>
+        <section className="task-section" id="task-list" aria-live="polite"><div className="section-title"><h2>{query ? "Search results" : titleFor[view][0]}</h2><span>{visible.length}</span></div>{!ready ? <Skeleton /> : error ? <Empty icon={<RefreshCw />} title="Local storage unavailable" text={error} /> : !visible.length ? <Empty icon={<CheckCircle2 />} title={query ? "No matching tasks" : "Your space is clear"} text={query ? "Try a different phrase or clear the filters." : "Enjoy the breathing room, or add a small intention."} action={() => setComposer("new")} /> : visible.map((task) => <TaskCard key={task.id} task={task} onOpen={() => setDetail(task)} onToggle={() => toggle(task)} />)}</section>
+      </div></section>
+    {detail && <DetailPanel task={tasks.find((t) => t.id === detail.id) ?? detail} onClose={() => setDetail(null)} onEdit={() => { setComposer(detail); setDetail(null); }} onDelete={() => void remove(detail)} onToggle={() => toggle(detail)} onSubtask={(id) => void save({ ...detail, subtasks: detail.subtasks.map((s) => s.id === id ? { ...s, completed: !s.completed } : s) })} />}
+    {composer && <Composer task={composer === "new" ? null : composer} knownCategories={[...new Set([...categories, ...tasks.map((t) => t.category)])]} onClose={() => setComposer(null)} onSave={async (task) => { await save(task); setComposer(null); setDetail(null); showToast({ message: composer === "new" ? "Task created" : "Task updated" }); }} />}
+    {settings && <SettingsPanel preferences={preferences} onChange={updatePreferences} onClose={() => setSettings(false)} onExport={exportData} onImport={() => importRef.current?.click()} onRestore={() => void restoreLatest()} />}
+    {toast && <div className="toast" role="status"><CheckCircle2 /><span>{toast.message}</span>{toast.action && <button onClick={toast.action.run}>{toast.action.label}</button>}<button className="toast-close" onClick={() => setToast(null)}><X /></button></div>}
+  </main>;
 }
 
-function TaskCard({ task, onSave, onEdit, onDelete, onToggleSubtask }: { task: Task; onSave: (task: Task) => Promise<void>; onEdit: () => void; onDelete: () => void; onToggleSubtask: (id: string) => void }) {
-  const overdue = !task.completed && task.dueDate < todayKey();
-  return <article className={`task-card priority-${task.priority} ${task.completed ? "done" : ""}`}>
-    <button className="check" aria-label={task.completed ? `Mark ${task.title} incomplete` : `Complete ${task.title}`} onClick={() => void onSave({ ...task, completed: !task.completed, updatedAt: new Date().toISOString() })}>{task.completed ? <Check /> : <Circle />}</button>
-    <div className="task-main"><button className="task-content" onClick={onEdit}><span className="task-title">{task.title}</span>{task.notes && <span className="task-notes">{task.notes}</span>}</button>
-      <div className="task-meta"><span className={`priority ${task.priority}`}>{task.priority}</span><span><Tag />{task.category}</span><span className={overdue ? "overdue" : ""}><Clock3 />{overdue ? "Overdue" : task.dueDate === todayKey() ? "Today" : new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" }).format(new Date(`${task.dueDate}T00:00:00`))}</span>{task.recurrence !== "none" && <span><Repeat2 />{task.recurrence}</span>}</div>
-      {task.subtasks.length > 0 && <div className="subtask-list">{task.subtasks.map((item) => <button key={item.id} onClick={() => onToggleSubtask(item.id)} className={item.completed ? "completed" : ""}>{item.completed ? <CheckCircle2 /> : <Circle />}<span>{item.title}</span></button>)}</div>}
-    </div>
-    <div className="task-actions"><button className="menu-button" aria-label={`Actions for ${task.title}`} onClick={onEdit}><Ellipsis /></button><button className="delete" onClick={onDelete} aria-label={`Delete ${task.title}`}><Trash2 /></button></div>
-  </article>;
-}
-
-function TaskSkeleton() { return <div className="skeleton-list" aria-label="Loading tasks">{[1, 2, 3].map((item) => <div className="task-skeleton" key={item}><span /><div><i /><i /></div></div>)}</div>; }
-
-function TaskComposer({ task, onClose, onSave }: { task: Task | null; onClose: () => void; onSave: (task: Task) => void }) {
-  const [title, setTitle] = useState(task?.title ?? ""); const [notes, setNotes] = useState(task?.notes ?? ""); const [dueDate, setDueDate] = useState(task?.dueDate ?? todayKey());
-  const [priority, setPriority] = useState<Priority>(task?.priority ?? "medium"); const [category, setCategory] = useState(task?.category ?? "Personal"); const [recurrence, setRecurrence] = useState<Recurrence>(task?.recurrence ?? "none");
-  const [subtasksText, setSubtasksText] = useState(task?.subtasks.map((item) => item.title).join("\n") ?? ""); const titleRef = useRef<HTMLInputElement>(null);
-  useEffect(() => { titleRef.current?.focus(); const close = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); }; window.addEventListener("keydown", close); return () => window.removeEventListener("keydown", close); }, [onClose]);
-  const submit = (event: FormEvent) => { event.preventDefault(); if (!title.trim()) return; const now = new Date().toISOString(); const existing = new Map(task?.subtasks.map((item) => [item.title, item]) ?? []); const subtasks = subtasksText.split("\n").map((item) => item.trim()).filter(Boolean).map((item) => existing.get(item) ?? { id: crypto.randomUUID(), title: item, completed: false }); onSave({ id: task?.id ?? crypto.randomUUID(), title: title.trim(), notes: notes.trim(), dueDate, priority, category: category.trim() || "Personal", completed: task?.completed ?? false, createdAt: task?.createdAt ?? now, updatedAt: now, order: task?.order ?? Date.now(), recurrence, subtasks }); };
-  return <div className="panel-backdrop"><button className="panel-dismiss" type="button" onClick={onClose} aria-label="Close task panel" /><aside className="task-panel" role="dialog" aria-modal="true" aria-labelledby="composer-title"><form className="composer" onSubmit={submit}>
-    <div className="composer-head"><div><p className="eyebrow">A clear intention</p><h2 id="composer-title">{task ? "Edit task" : "New task"}</h2></div><button type="button" className="icon-button" onClick={onClose} aria-label="Close task panel"><X /></button></div>
-    <div className="composer-scroll"><label>Task title<input ref={titleRef} value={title} onChange={(event) => setTitle(event.target.value)} placeholder="What would you like to do?" required /></label><label>Notes<textarea value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Add a little context..." rows={4} /></label>
-    <section className="form-section"><h3>Checklist</h3><p>One step per line</p><textarea aria-label="Checklist steps" value={subtasksText} onChange={(event) => setSubtasksText(event.target.value)} placeholder={"First step\nSecond step"} rows={4} /></section>
-    <section className="form-section"><h3>Schedule</h3><div className="form-grid"><label>Due date<input type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} required /></label><label>Repeat<select value={recurrence} onChange={(event) => setRecurrence(event.target.value as Recurrence)}><option value="none">Does not repeat</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option></select></label></div></section>
-    <section className="form-section"><h3>Organization</h3><label>Category<input value={category} onChange={(event) => setCategory(event.target.value)} /></label><fieldset><legend>Priority</legend><div className="priority-options">{(["low", "medium", "high"] as Priority[]).map((value) => <button type="button" key={value} className={priority === value ? "selected" : ""} onClick={() => setPriority(value)}>{value}</button>)}</div></fieldset></section></div>
-    <div className="composer-actions"><button type="button" className="secondary" onClick={onClose}>Cancel</button><button type="submit" className="primary">{task ? "Save changes" : "Create task"}</button></div>
-  </form></aside></div>;
-}
+function TaskCard({ task, onOpen, onToggle }: { task: Task; onOpen: () => void; onToggle: () => void }) { const overdue = !task.completed && dueStamp(task) < Date.now(); return <article className={`task-card priority-${task.priority} ${task.completed ? "done" : ""}`}><button className="check" onClick={onToggle} aria-label="Toggle completed">{task.completed ? <Check /> : <Circle />}</button><button className="task-content" onClick={onOpen}><span className="task-title">{task.title}</span>{task.notes && <span className="task-notes">{task.notes}</span>}<span className="task-meta"><span className={`priority ${task.priority}`}>{task.priority}</span><span><Tag />{task.category}</span><span className={overdue ? "overdue" : ""}><Clock3 />{dueLabel(task)}</span>{task.reminder !== "none" && <span><Bell />Reminder</span>}{task.recurrence !== "none" && <span><Repeat2 />{task.recurrence}</span>}</span>{task.labels.length > 0 && <span className="label-row">{task.labels.map((label) => <i key={label}>#{label}</i>)}</span>}</button></article>; }
+function DetailPanel({ task, onClose, onEdit, onDelete, onToggle, onSubtask }: { task: Task; onClose: () => void; onEdit: () => void; onDelete: () => void; onToggle: () => void; onSubtask: (id: string) => void }) { return <div className="panel-backdrop"><button className="panel-dismiss" onClick={onClose} /><aside className="task-panel detail-panel" role="dialog"><div className="composer-head"><div><p className="eyebrow">Task details</p><h2>{task.title}</h2></div><button className="icon-button" onClick={onClose}><X /></button></div><div className="detail-scroll"><div className="detail-actions"><button className="primary" onClick={onToggle}>{task.completed ? <RotateCcw /> : <Check />} {task.completed ? "Reopen" : "Complete"}</button><button className="secondary" onClick={onEdit}><SlidersHorizontal /> Edit</button><button className="danger-button" onClick={onDelete}><Trash2 /> Delete</button></div>{task.notes && <section><h3>Notes</h3><p>{task.notes}</p></section>}<dl><div><dt>Due</dt><dd>{formatDate(new Date(`${task.dueDate}T00:00:00`), "long")}{task.dueTime && ` · ${task.dueTime}`}</dd></div><div><dt>Category</dt><dd>{task.category}</dd></div><div><dt>Priority</dt><dd className={`priority ${task.priority}`}>{task.priority}</dd></div><div><dt>Reminder</dt><dd>{task.reminder.replaceAll("-", " ")}</dd></div><div><dt>Created</dt><dd>{formatDate(new Date(task.createdAt), "short")}</dd></div><div><dt>Last updated</dt><dd>{formatDate(new Date(task.updatedAt), "short")}</dd></div></dl>{task.labels.length > 0 && <section><h3>Labels</h3><div className="label-row">{task.labels.map((l) => <i key={l}>#{l}</i>)}</div></section>}{task.subtasks.length > 0 && <section><h3>Checklist</h3><div className="detail-checklist">{task.subtasks.map((s) => <button key={s.id} className={s.completed ? "completed" : ""} onClick={() => onSubtask(s.id)}>{s.completed ? <CheckCircle2 /> : <Circle />} {s.title}</button>)}</div></section>}</div></aside></div>; }
+function Composer({ task, knownCategories, onClose, onSave }: { task: Task | null; knownCategories: string[]; onClose: () => void; onSave: (task: Task) => void }) { const [title, setTitle] = useState(task?.title ?? ""); const [notes, setNotes] = useState(task?.notes ?? ""); const [dueDate, setDueDate] = useState(task?.dueDate ?? todayKey()); const [dueTime, setDueTime] = useState(task?.dueTime ?? ""); const [reminder, setReminder] = useState<ReminderOffset>(task?.reminder ?? "none"); const [priority, setPriority] = useState<Priority>(task?.priority ?? "medium"); const [category, setCategory] = useState(task?.category ?? "Personal"); const [labels, setLabels] = useState(task?.labels.join(", ") ?? ""); const [recurrence, setRecurrence] = useState<Recurrence>(task?.recurrence ?? "none"); const [subtasks, setSubtasks] = useState(task?.subtasks.map((s) => s.title).join("\n") ?? ""); const ref = useRef<HTMLInputElement>(null); useEffect(() => ref.current?.focus(), []); const submit = (e: FormEvent) => { e.preventDefault(); const now = new Date().toISOString(); const existing = new Map(task?.subtasks.map((s) => [s.title, s])); onSave(normalizeTask({ ...task, id: task?.id ?? crypto.randomUUID(), title: title.trim(), notes: notes.trim(), dueDate, dueTime, reminder: dueTime ? reminder : "none", priority, category, labels: labels.split(",").map((l) => l.trim()).filter(Boolean).slice(0, 8), recurrence, subtasks: subtasks.split("\n").map((s) => s.trim()).filter(Boolean).map((s) => existing?.get(s) ?? { id: crypto.randomUUID(), title: s, completed: false }), createdAt: task?.createdAt ?? now, updatedAt: now, completed: task?.completed ?? false, completedAt: task?.completedAt ?? null })); }; return <div className="panel-backdrop"><button className="panel-dismiss" onClick={onClose} /><aside className="task-panel"><form className="composer" onSubmit={submit}><div className="composer-head"><div><p className="eyebrow">A clear intention</p><h2>{task ? "Edit task" : "New task"}</h2></div><button type="button" className="icon-button" onClick={onClose}><X /></button></div><div className="composer-scroll"><label>Task title<input ref={ref} value={title} onChange={(e) => setTitle(e.target.value)} required placeholder="What would you like to do?" /></label><label>Notes<textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={4} placeholder="Add context, links, or ideas…" /></label><section className="form-section"><h3>Schedule</h3><div className="form-grid"><label>Due date<input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} required /></label><label>Due time<input type="time" value={dueTime} onChange={(e) => setDueTime(e.target.value)} /></label><label>Reminder<select value={reminder} onChange={(e) => setReminder(e.target.value as ReminderOffset)} disabled={!dueTime}><option value="none">No reminder</option><option value="at-time">At due time</option><option value="10-minutes">10 minutes before</option><option value="1-hour">1 hour before</option><option value="1-day">1 day before</option></select></label><label>Repeat<select value={recurrence} onChange={(e) => setRecurrence(e.target.value as Recurrence)}><option value="none">Does not repeat</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option></select></label></div></section><section className="form-section"><h3>Organization</h3><div className="form-grid"><label>Category<input list="categories" value={category} onChange={(e) => setCategory(e.target.value)} /><datalist id="categories">{knownCategories.map((c) => <option key={c}>{c}</option>)}</datalist></label><label>Labels<input value={labels} onChange={(e) => setLabels(e.target.value)} placeholder="focus, portfolio" /></label></div><fieldset><legend>Priority</legend><div className="priority-options">{(["low", "medium", "high"] as Priority[]).map((p) => <button type="button" className={priority === p ? "selected" : ""} key={p} onClick={() => setPriority(p)}>{p}</button>)}</div></fieldset></section><section className="form-section"><h3>Checklist</h3><p>One step per line</p><textarea value={subtasks} onChange={(e) => setSubtasks(e.target.value)} rows={4} placeholder={'First step\nSecond step'} /></section></div><div className="composer-actions"><button type="button" className="secondary" onClick={onClose}>Cancel</button><button className="primary">{task ? "Save changes" : "Create task"}</button></div></form></aside></div>; }
+function SettingsPanel({ preferences, onChange, onClose, onExport, onImport, onRestore }: { preferences: Preferences; onChange: (p: Partial<Preferences>) => void; onClose: () => void; onExport: () => void; onImport: () => void; onRestore: () => void }) { return <div className="panel-backdrop"><button className="panel-dismiss" onClick={onClose} /><aside className="task-panel settings-panel"><div className="composer-head"><div><p className="eyebrow">Your TaskHaven</p><h2>Settings</h2></div><button className="icon-button" onClick={onClose}><X /></button></div><div className="detail-scroll"><section><h3>Appearance</h3><div className="segmented">{(["light", "dark", "system"] as Theme[]).map((t) => <button key={t} className={preferences.theme === t ? "selected" : ""} onClick={() => onChange({ theme: t })}>{t === "light" ? <Sun /> : <Moon />} {t}</button>)}</div><label className="setting-row"><span><strong>Date format</strong><small>How dates appear throughout the app</small></span><select value={preferences.dateFormat} onChange={(e) => onChange({ dateFormat: e.target.value as "long" | "short" })}><option value="long">Thursday, August 13</option><option value="short">Aug 13, 2026</option></select></label></section><section><h3>Reminders & data</h3><Toggle label="Local reminders" text="Notify you when a scheduled task is due" checked={preferences.reminders} onChange={(value) => onChange({ reminders: value })} /><Toggle label="Automatic backups" text="Keep the five latest snapshots on this device" checked={preferences.autoBackup} onChange={(value) => onChange({ autoBackup: value })} /><div className="settings-actions"><button onClick={onExport}><Download /> Export backup</button><button onClick={onImport}><Upload /> Import backup</button><button onClick={onRestore}><RotateCcw /> Restore latest</button></div></section><section><h3>About</h3><div className="about-card"><Image src="/favicon.svg" width={46} height={46} alt="" /><div><strong>TaskHaven 0.3.0</strong><p>A personal space to plan, focus, and make progress.</p></div></div><a className="github-link" href="https://github.com/maiev1892/taskhaven" target="_blank" rel="noreferrer"><GitBranch /> View source on GitHub <ExternalLink /></a><UpdateManager /></section></div></aside></div>; }
+function Toggle({ label, text, checked, onChange }: { label: string; text: string; checked: boolean; onChange: (v: boolean) => void }) { return <label className="setting-row"><span><strong>{label}</strong><small>{text}</small></span><input className="switch" type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} /></label>; }
+function Empty({ icon, title, text, action }: { icon: React.ReactNode; title: string; text: string; action?: () => void }) { return <div className="empty-state">{icon}<h3>{title}</h3><p>{text}</p>{action && <button className="secondary" onClick={action}><Plus /> Add a task</button>}</div>; }
+function Skeleton() { return <div className="skeleton-list">{[1, 2, 3].map((i) => <div className="task-skeleton" key={i}><span /><div><i /><i /></div></div>)}</div>; }
+function applyTheme(theme: Theme) { const resolved = theme === "system" ? matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light" : theme; document.documentElement.dataset.theme = resolved; }
+function formatDate(date: Date, format: "long" | "short") { return new Intl.DateTimeFormat("en-US", format === "long" ? { weekday: "long", month: "long", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" }).format(date); }
+function dueLabel(task: Task) { if (!task.completed && dueStamp(task) < Date.now()) return `Overdue${task.dueTime ? ` · ${task.dueTime}` : ""}`; if (task.dueDate === todayKey()) return `Today${task.dueTime ? ` · ${task.dueTime}` : ""}`; return `${new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" }).format(new Date(`${task.dueDate}T00:00:00`))}${task.dueTime ? ` · ${task.dueTime}` : ""}`; }

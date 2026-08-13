@@ -4,6 +4,8 @@
 
 TaskHaven is a calm, private task manager that works as an offline PWA and a native Windows desktop application. It requires no account or cloud service: browser builds store tasks in IndexedDB, while the desktop build uses a local SQLite database.
 
+![TaskHaven product preview](public/og.png)
+
 ## Highlights
 
 - Offline-first, installable PWA
@@ -11,6 +13,9 @@ TaskHaven is a calm, private task manager that works as an offline PWA and a nat
 - Local IndexedDB and SQLite storage adapters
 - Today, upcoming, all, and completed views
 - Search, priorities, categories, due dates, notes, recurrence, and checklists
+- Due times, native local reminders, labels, combined filters, and flexible sorting
+- Light, dark, and system themes with keyboard-first navigation
+- Automatic local snapshots, validated portable backups, and safe schema migrations
 - Portable JSON backup and restore between PWA and desktop
 - Responsive and accessible interface
 - Automated quality checks and Windows release workflow
@@ -21,7 +26,7 @@ TaskHaven is a calm, private task manager that works as an offline PWA and a nat
 ```text
 React UI
    |
-Task application service
+Task application services (tasks, reminders, backup)
    |
 Task repository contract
    |-- IndexedDB adapter (PWA)
@@ -29,6 +34,21 @@ Task repository contract
 ```
 
 The domain and application layers do not depend on React, IndexedDB, or Tauri. Storage is selected at runtime, which keeps the product testable and allows both distributions to share the same interface and behavior.
+
+### Data and privacy boundaries
+
+- **PWA:** tasks live in the browser's IndexedDB database.
+- **Windows:** tasks live in an application-scoped SQLite database.
+- **Preferences and snapshots:** stored locally and never transmitted.
+- **Updates:** only version metadata and signed packages are fetched from GitHub Releases.
+
+## Keyboard shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| `Ctrl/Cmd + N` | Create a task |
+| `Ctrl/Cmd + K` | Focus global search |
+| `Esc` | Close the active detail or settings panel |
 
 ## Web development
 
@@ -85,8 +105,11 @@ TaskHaven sends no task data to a server. Browser data can be removed when site 
 - [x] Windows NSIS and MSI packaging
 - [x] CI quality checks and automated draft releases
 - [x] Signed in-app updates through GitHub Releases
-- [ ] Reminder notifications
+- [x] Native offline reminder notifications
+- [x] Complete CRUD, advanced filtering, themes, and automatic backups
 - [ ] Application signing and Microsoft Store distribution
+
+See [CHANGELOG.md](CHANGELOG.md) for release-level details.
 
 ## License
 
