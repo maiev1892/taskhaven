@@ -20,6 +20,8 @@ TaskHaven is a calm, private task manager that works as an offline PWA and a nat
 - Responsive and accessible interface
 - Automated quality checks and Windows release workflow
 - Signed in-app updates delivered through GitHub Releases
+- Focus sessions, local productivity insights, monthly calendar, and smart views
+- Recoverable Trash, activity history, onboarding, and a local data-management center
 
 ## Architecture
 
@@ -110,6 +112,8 @@ TaskHaven sends no task data to a server. Browser data can be removed when site 
 - [ ] Application signing and Microsoft Store distribution
 
 See [CHANGELOG.md](CHANGELOG.md) for release-level details.
+
+Read the full [product engineering case study](docs/CASE_STUDY.md) for architecture, privacy, migration, testing, and release decisions.
 
 ## License
 

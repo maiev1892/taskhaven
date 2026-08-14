@@ -3,7 +3,7 @@ import type { Task } from "@/src/domain/task";
 const offsets = { "at-time": 0, "10-minutes": 10 * 60_000, "1-hour": 60 * 60_000, "1-day": 24 * 60 * 60_000 } as const;
 
 export function reminderTime(task: Task): number | null {
-  if (task.completed || task.reminder === "none" || !task.dueTime) return null;
+  if (task.completed || task.deletedAt || task.reminder === "none" || !task.dueTime) return null;
   const due = new Date(`${task.dueDate}T${task.dueTime}:00`).getTime();
   return due - offsets[task.reminder];
 }

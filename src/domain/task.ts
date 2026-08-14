@@ -22,6 +22,7 @@ export type Task = {
   createdAt: string;
   updatedAt: string;
   completedAt: string | null;
+  deletedAt: string | null;
   order: number;
   recurrence: Recurrence;
   subtasks: Subtask[];
@@ -45,6 +46,7 @@ export function normalizeTask(task: Partial<Task> & Pick<Task, "id" | "title">):
     createdAt,
     updatedAt: task.updatedAt ?? createdAt,
     completedAt: task.completedAt ?? null,
+    deletedAt: task.deletedAt ?? null,
     order: task.order ?? Date.now(),
     recurrence: task.recurrence ?? "none",
     subtasks: Array.isArray(task.subtasks) ? task.subtasks : [],
