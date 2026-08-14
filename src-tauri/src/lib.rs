@@ -34,6 +34,14 @@ pub fn run() {
           CREATE INDEX IF NOT EXISTS idx_tasks_completed ON tasks(completed);
         "#,
         kind: MigrationKind::Up,
+    }, Migration {
+        version: 3,
+        description: "add_soft_delete",
+        sql: r#"
+          ALTER TABLE tasks ADD COLUMN deleted_at TEXT;
+          CREATE INDEX IF NOT EXISTS idx_tasks_deleted_at ON tasks(deleted_at);
+        "#,
+        kind: MigrationKind::Up,
     }];
 
     let builder = tauri::Builder::default()

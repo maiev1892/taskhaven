@@ -2,6 +2,22 @@
 
 All notable TaskHaven changes are documented here. The project follows Semantic Versioning.
 
+## [0.4.0] - 2026-08-14
+
+### Added
+
+- Focus Mode with 25/50-minute sessions and local history.
+- Seven-day productivity insights, completion rates, focused time, and category distribution.
+- Monthly calendar and Smart Views for overdue and high-priority work.
+- Thirty-day Trash recovery, permanent deletion, and local activity history.
+- First-run onboarding and a data-management center with snapshot visibility.
+- A complete portfolio case study covering architecture, privacy, migrations, CI/CD, and signed delivery.
+
+### Changed
+
+- Shortcut hints were removed from the primary interface while keyboard accessibility remains available.
+- Windows releases now use NSIS exclusively so in-app updates match the installed EXE format.
+
 ## [0.3.0] - 2026-08-14
 
 ### Added
