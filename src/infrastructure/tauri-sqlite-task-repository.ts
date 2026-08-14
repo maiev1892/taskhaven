@@ -7,11 +7,15 @@ type TaskRow = {
   title: string;
   notes: string;
   due_date: string;
+  due_time: string;
+  reminder: Task["reminder"];
   priority: Task["priority"];
   category: string;
+  labels_json: string;
   completed: number;
   created_at: string;
   updated_at: string;
+  completed_at: string | null;
   sort_order: number;
   recurrence: Task["recurrence"];
   subtasks_json: string;
@@ -28,11 +32,15 @@ export class TauriSqliteTaskRepository implements TaskRepository {
       title: row.title,
       notes: row.notes,
       dueDate: row.due_date,
+      dueTime: row.due_time,
+      reminder: row.reminder,
       priority: row.priority,
       category: row.category,
+      labels: JSON.parse(row.labels_json || "[]"),
       completed: Boolean(row.completed),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
+      completedAt: row.completed_at,
       order: row.sort_order,
       recurrence: row.recurrence,
       subtasks: JSON.parse(row.subtasks_json),
@@ -42,12 +50,13 @@ export class TauriSqliteTaskRepository implements TaskRepository {
   async save(task: Task): Promise<void> {
     const database = await this.databasePromise;
     await database.execute(
-      `INSERT INTO tasks (id, title, notes, due_date, priority, category, completed, created_at, updated_at, sort_order, recurrence, subtasks_json)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO tasks (id, title, notes, due_date, due_time, reminder, priority, category, labels_json, completed, created_at, updated_at, completed_at, sort_order, recurrence, subtasks_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET title = excluded.title, notes = excluded.notes, due_date = excluded.due_date,
-       priority = excluded.priority, category = excluded.category, completed = excluded.completed, updated_at = excluded.updated_at,
+       due_time = excluded.due_time, reminder = excluded.reminder, priority = excluded.priority, category = excluded.category,
+       labels_json = excluded.labels_json, completed = excluded.completed, updated_at = excluded.updated_at, completed_at = excluded.completed_at,
        sort_order = excluded.sort_order, recurrence = excluded.recurrence, subtasks_json = excluded.subtasks_json`,
-      [task.id, task.title, task.notes, task.dueDate, task.priority, task.category, Number(task.completed), task.createdAt, task.updatedAt, task.order, task.recurrence, JSON.stringify(task.subtasks)],
+      [task.id, task.title, task.notes, task.dueDate, task.dueTime, task.reminder, task.priority, task.category, JSON.stringify(task.labels), Number(task.completed), task.createdAt, task.updatedAt, task.completedAt, task.order, task.recurrence, JSON.stringify(task.subtasks)],
     );
   }
 

@@ -1,6 +1,6 @@
 [package]
 name = "taskhaven"
-version = "0.2.3"
+version = "0.3.0"
 description = "A personal space to plan, focus, and make progress."
 authors = ["Ahadi"]
 edition = "2021"
@@ -17,6 +17,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2", features = [] }
 tauri-plugin-process = "2.3.1"
+tauri-plugin-notification = "2"
 tauri-plugin-sql = { version = "2", features = ["sqlite"] }
 
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]

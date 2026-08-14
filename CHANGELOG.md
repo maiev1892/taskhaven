@@ -1,0 +1,24 @@
+# Changelog
+
+All notable TaskHaven changes are documented here. The project follows Semantic Versioning.
+
+## [0.3.0] - 2026-08-14
+
+### Added
+
+- Complete task lifecycle with detail, edit, delete confirmation, completion, reopen, and undo delete.
+- Due times, overdue indicators, recurring tasks, and offline Windows reminders.
+- Custom categories, color-conscious priorities, labels, subtasks, combined filters, and sorting.
+- Light, dark, and system themes plus date-format preferences and keyboard shortcuts.
+- Validated versioned JSON import/export, five-device-snapshot automatic backup, and one-click restore.
+- Professional settings/about experience, skeletons, empty states, toasts, responsive layouts, and update controls.
+- Expanded migration, reminder, backup-schema, and rendered-application tests.
+
+### Changed
+
+- Desktop database schema automatically migrates existing v0.2.x tasks without data loss.
+- Task cards now open a dedicated information panel for a calmer planning workflow.
+
+## [0.2.3] - 2026-08-14
+
+- Fixed packaged CSS and JavaScript asset paths in Windows builds.

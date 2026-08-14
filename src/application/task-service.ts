@@ -29,7 +29,9 @@ export class TaskService {
     if (!value || typeof value !== "object" || !Array.isArray((value as { tasks?: unknown }).tasks)) {
       throw new Error("Backup does not contain a task list");
     }
-    const rawTasks = (value as { tasks: unknown[] }).tasks;
+    const backup = value as { version?: unknown; tasks: unknown[] };
+    if (typeof backup.version === "number" && backup.version > 2) throw new Error("Backup was created by a newer TaskHaven version");
+    const rawTasks = backup.tasks;
     if (!rawTasks.every(isTask)) throw new Error("Backup contains invalid tasks");
     const tasks = rawTasks.map(normalizeTask);
     await this.repository.replaceAll(tasks);
