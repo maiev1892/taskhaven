@@ -2,6 +2,13 @@
 
 All notable TaskHaven changes are documented here. The project follows Semantic Versioning.
 
+## [0.4.1] - 2026-08-14
+
+### Fixed
+
+- Prevented WebView2 from showing a stale unstyled application shell on first launch.
+- Added a versioned startup URL and explicit no-cache metadata for packaged desktop HTML.
+
 ## [0.4.0] - 2026-08-14
 
 ### Added

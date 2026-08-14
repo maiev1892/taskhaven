@@ -24,8 +24,13 @@ await mkdir(clientDirectory, { recursive: true });
 // resolve outside the packaged asset scope and leave the app unstyled.
 const html = (await response.text())
   .replaceAll('href="/', 'href="./')
-  .replaceAll('src="/', 'src="./');
+  .replaceAll('src="/', 'src="./')
+  .replace("<head>", '<head><meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"><meta http-equiv="Pragma" content="no-cache"><meta http-equiv="Expires" content="0">');
 await writeFile(indexFile, html);
+
+if (!html.includes('http-equiv="Cache-Control"')) {
+  throw new Error("Desktop shell is missing its WebView cache policy");
+}
 
 const assetReferences = [...html.matchAll(/(?:href|src)="\.\/([^"#?]+\.(?:css|js))[^"]*"/g)]
   .map((match) => match[1]);
